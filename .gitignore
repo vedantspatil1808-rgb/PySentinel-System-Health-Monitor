@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+health_log.txt
+report.json
