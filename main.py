@@ -8,6 +8,8 @@ import sys
 from config import ConfigError, load_checks
 from history import failure_counts, load_history, save_run
 from reports import write_csv, write_html
+from uptime import append_uptime, uptime_report
+from website_check import WebsiteCheck
 
 COLOURS = {"OK": "\033[92m", "WARN": "\033[93m", "FAIL": "\033[91m"}
 RESET = "\033[0m"
@@ -23,8 +25,25 @@ def print_summary():
         print(f"  {name}: {count}")
 
 
+def print_uptime():
+    report = uptime_report()
+    if not report:
+        print("No uptime data yet. Run the checks first.")
+    for url, site in report.items():
+        average = (f"{site['avg_ms']:.0f} ms" if site["avg_ms"] is not None
+                   else "no response")
+        print(f"{url}: {site['uptime']:.1f}% up over {site['checks']} check(s), "
+              f"average {average}")
+
+
 def run_checks():
-    results = [check.run() for check in load_checks()]
+    checks = load_checks()
+    results = []
+    for check in checks:
+        result = check.run()
+        results.append(result)
+        if isinstance(check, WebsiteCheck):
+            append_uptime(check, result["status"])
     for result in results:
         status = result["status"]
         print(f"{COLOURS[status]}[{status:^4}]{RESET} "
@@ -41,13 +60,17 @@ def main():
                         help="export history to report.html")
     parser.add_argument("--csv", action="store_true",
                         help="export history to report.csv")
+    parser.add_argument("--uptime", action="store_true",
+                        help="show uptime and response time per website")
     args = parser.parse_args()
     logging.basicConfig(filename="pysentinel.log", level=logging.INFO,
                         format="%(asctime)s %(message)s")
     if os.name == "nt":
         os.system("")  # enables ANSI colours on Windows
     try:
-        if args.summary:
+        if args.uptime:
+            print_uptime()
+        elif args.summary:
             print_summary()
         elif args.html or args.csv:
             runs = load_history()
