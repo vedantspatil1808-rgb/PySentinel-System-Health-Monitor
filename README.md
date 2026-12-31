@@ -1,46 +1,40 @@
-# PySentinel: Automated Web Intelligence & System Monitor
+# PySentinel: Web and System Monitor (Week 3)
 
-A command-line monitor for system health (CPU, memory, disk) and website uptime.
-
-## Features
-
-- OK / WARN / FAIL status for every check
-- Separate handling of timeouts, connection failures and other request errors
-- Expected-word check to catch pages that load but show an error
-- Parallel website checks
-- CSV history with uptime percentage and average response time
-- Validated JSON configuration and unit tests
+A small, configurable monitoring tool. Each check is a class that reports OK, WARN or FAIL.
+Requires Python 3.8+ and the `requests` library.
 
 ## Setup
-
-```bash
-python -m venv .venv
-.venv\Scripts\activate        # Windows (macOS/Linux: source .venv/bin/activate)
-pip install -r requirements.txt
-```
+    pip install -r requirements.txt
 
 ## Usage
+    python main.py              # run all checks
+    python main.py --uptime     # uptime % and average response per site
+    python main.py --summary    # failure counts from history
+    python main.py --html       # export report.html
+    python main.py --csv        # export report.csv
+    python -m unittest          # run tests
 
-```bash
-python -m pysentinel check                 # run all checks once
-python -m pysentinel watch --interval 60   # repeat until Ctrl+C
-python -m pysentinel report                # uptime summary
-python -m pytest                           # tests
-```
-
-`check` exits with 0 (no failures), 1 (at least one FAIL) or 2 (bad config).
-The sample config includes one made-up URL, so expect one FAIL.
+## Configuration
+Edit `config.json` to change thresholds and folders. Relative paths start from the config file's folder.
+`FileAgeCheck` watches the `backups` folder; point it at your own backup location.
 
 ## Structure
-
 | File | Purpose |
 |---|---|
-| `pysentinel/checks.py` | `SystemCheck` and `WebsiteCheck` |
-| `pysentinel/config.py` | Config loading and validation |
-| `pysentinel/storage.py` | CSV history and report |
-| `pysentinel/cli.py` | Commands and output |
+| `checks.py` | `Check` base class and subclasses |
+| `config.py` | Loads the config and builds checks |
+| `history.py` | Keeps the last 50 runs |
+| `system_checks.py` | CPU and memory checks (Windows and Linux) |
+| `reports.py` | HTML and CSV export |
+| `main.py` | Command-line interface |
+| `website_check.py` | `WebsiteCheck`: status, speed and expected word |
+| `uptime.py` | Saves results to `uptime.csv` and builds the report |
 
-## Report rules
+## Website monitoring
+Add URLs to `sites` in `config.json`. A 2xx response is OK, a slow one is WARN, and errors,
+bad status codes or a missing expected word are FAIL. Uptime counts OK and WARN as up.
+The sample list includes one made-up URL, so expect one FAIL.
 
-Uptime counts OK and WARN as up. Average response time includes only requests
-that received a response.
+Each run is also written to `pysentinel.log`.
+
+To add a check, write a `Check` subclass in `checks.py` and add an entry to `config.json`.
