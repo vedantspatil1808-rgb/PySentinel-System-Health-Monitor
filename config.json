@@ -1,0 +1,43 @@
+{
+  "checks": [
+    {
+      "type": "DiskSpaceCheck",
+      "name": "Disk space",
+      "path": ".",
+      "min_free_percent": 10,
+      "warn_free_percent": 20
+    },
+    {
+      "type": "CpuCheck",
+      "name": "CPU usage",
+      "max_percent": 95,
+      "warn_percent": 80
+    },
+    {
+      "type": "MemoryCheck",
+      "name": "Memory usage",
+      "max_percent": 95,
+      "warn_percent": 80
+    },
+    {
+      "type": "FolderSizeCheck",
+      "name": "Project folder size",
+      "path": ".",
+      "max_folder_mb": 500,
+      "warn_folder_mb": 400
+    },
+    {
+      "type": "LargeFileCheck",
+      "name": "Large files",
+      "path": ".",
+      "max_file_mb": 100,
+      "warn_file_mb": 50
+    },
+    {
+      "type": "FileAgeCheck",
+      "name": "Backup freshness",
+      "path": "backups",
+      "max_age_days": 7
+    }
+  ]
+}
