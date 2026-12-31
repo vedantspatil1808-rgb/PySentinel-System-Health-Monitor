@@ -1,134 +1,96 @@
-"""Monitoring checks for PySentinel.
+"""System and website checks. Every check returns a CheckResult and never crashes."""
 
-To add a check, subclass ``Check``, implement ``evaluate`` and reference the
-class name in ``config.json``. No other code needs to change.
-"""
-
-import os
-import shutil
 import time
-from pathlib import Path
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from datetime import datetime
+
+import psutil
+import requests
 
 OK, WARN, FAIL = "OK", "WARN", "FAIL"
-BYTES_PER_MB = 1024 * 1024
 
 
-class Check:
-    """Base class. Every check returns {'name', 'status', 'detail'}."""
+@dataclass
+class CheckResult:
+    name: str
+    status: str
+    detail: str
+    status_code: int | None = None
+    response_ms: float | None = None
+    time: str = field(
+        default_factory=lambda: datetime.now().astimezone().isoformat(timespec="seconds")
+    )
 
-    registry = {}
 
-    def __init_subclass__(cls, **kwargs):
-        super().__init_subclass__(**kwargs)
-        Check.registry[cls.__name__] = cls
+class Check(ABC):
+    @abstractmethod
+    def run(self) -> CheckResult:
+        """Run the check once."""
 
-    def __init__(self, name, path):
-        self.name = name
-        self.path = Path(path)
 
-    def run(self):
-        """Run the check, reporting errors as FAIL instead of crashing."""
+class SystemCheck(Check):
+    """Compares a usage percentage against warn and fail thresholds."""
+
+    def __init__(self, name, reader, warn, fail):
+        self.name, self.reader, self.warn, self.fail = name, reader, warn, fail
+
+    def run(self) -> CheckResult:
         try:
-            status, detail = self.evaluate()
-        except OSError as error:
-            status, detail = FAIL, f"{error.strerror or error}: {self.path}"
-        return {"name": self.name, "status": status, "detail": detail}
-
-    def evaluate(self):
-        """Return a (status, detail) tuple."""
-        raise NotImplementedError
-
-    def iter_files(self):
-        """Yield (path, stat) for every readable file under self.path."""
-        if not self.path.is_dir():
-            raise FileNotFoundError(2, "Folder not found")
-        for root, _, files in os.walk(self.path):
-            for filename in files:
-                file_path = Path(root, filename)
-                try:
-                    if not file_path.is_symlink():
-                        yield file_path, file_path.stat()
-                except OSError:
-                    continue  # file vanished or is locked
+            value = self.reader()
+        except (OSError, psutil.Error) as exc:
+            return CheckResult(self.name, FAIL, f"Could not read: {exc}")
+        status = FAIL if value >= self.fail else WARN if value >= self.warn else OK
+        return CheckResult(self.name, status, f"{value:.1f}% used")
 
 
-class DiskSpaceCheck(Check):
-    """Free space on the drive that holds ``path``."""
+def system_checks(thresholds: dict, disk_path: str) -> list[Check]:
+    readers = {
+        "cpu": lambda: psutil.cpu_percent(interval=0.5),
+        "memory": lambda: psutil.virtual_memory().percent,
+        "disk": lambda: psutil.disk_usage(disk_path).percent,
+    }
+    return [
+        SystemCheck(name, reader, thresholds[name]["warn"], thresholds[name]["fail"])
+        for name, reader in readers.items()
+    ]
 
-    def __init__(self, name, path, min_free_percent, warn_free_percent):
-        super().__init__(name, path)
-        self.min_free_percent = min_free_percent
-        self.warn_free_percent = warn_free_percent
 
-    def evaluate(self):
-        usage = shutil.disk_usage(self.path)
-        free = usage.free / usage.total * 100
-        if free < self.min_free_percent:
-            status = FAIL
-        elif free < self.warn_free_percent:
-            status = WARN
+class WebsiteCheck(Check):
+    def __init__(self, url, timeout=5.0, slow_ms=1500.0, expected_word=None):
+        self.url = url
+        self.timeout = timeout
+        self.slow_ms = slow_ms
+        self.expected_word = expected_word
+
+    def run(self) -> CheckResult:
+        start = time.perf_counter()
+        try:
+            response = requests.get(
+                self.url,
+                timeout=self.timeout,
+                headers={"User-Agent": "PySentinel/0.3"},
+            )
+        # Timeout comes first: ConnectTimeout is also a ConnectionError.
+        except requests.exceptions.Timeout:
+            return self._failed(f"Timed out after {self.timeout:g}s")
+        except requests.exceptions.ConnectionError:
+            return self._failed("Connection failed (DNS, refused or no network)")
+        except requests.exceptions.RequestException as exc:
+            return self._failed(f"Request error: {type(exc).__name__}")
+
+        elapsed = round((time.perf_counter() - start) * 1000, 1)
+        code = response.status_code
+
+        if not 200 <= code < 300:
+            status, detail = FAIL, f"Bad status {code} {response.reason}"
+        elif self.expected_word and self.expected_word.lower() not in response.text.lower():
+            status, detail = FAIL, f"Expected word '{self.expected_word}' not found"
+        elif elapsed > self.slow_ms:
+            status, detail = WARN, f"Slow response ({elapsed:.0f} ms)"
         else:
-            status = OK
-        return status, f"{free:.1f}% free (minimum {self.min_free_percent}%)"
+            status, detail = OK, f"{code} in {elapsed:.0f} ms"
+        return CheckResult(self.url, status, detail, code, elapsed)
 
-
-class FolderSizeCheck(Check):
-    """Total size of a folder, including subfolders."""
-
-    def __init__(self, name, path, max_folder_mb, warn_folder_mb):
-        super().__init__(name, path)
-        self.max_folder_mb = max_folder_mb
-        self.warn_folder_mb = warn_folder_mb
-
-    def evaluate(self):
-        size = sum(info.st_size for _, info in self.iter_files()) / BYTES_PER_MB
-        if size > self.max_folder_mb:
-            status = FAIL
-        elif size > self.warn_folder_mb:
-            status = WARN
-        else:
-            status = OK
-        return status, f"{size:.2f} MB used (limit {self.max_folder_mb} MB)"
-
-
-class LargeFileCheck(Check):
-    """Individual files that exceed a size threshold."""
-
-    def __init__(self, name, path, max_file_mb, warn_file_mb):
-        super().__init__(name, path)
-        self.max_file_mb = max_file_mb
-        self.warn_file_mb = warn_file_mb
-
-    def evaluate(self):
-        sizes = [(info.st_size / BYTES_PER_MB, path.name)
-                 for path, info in self.iter_files()]
-        largest, filename = max(sizes, default=(0, None))
-        if filename is None:
-            status = FAIL if self.max_file_mb < 0 else OK
-            return status, "no files found"
-        if largest > self.max_file_mb:
-            status = FAIL
-        elif largest > self.warn_file_mb:
-            status = WARN
-        else:
-            status = OK
-        return status, (f"largest: {filename} {largest:.2f} MB "
-                        f"(limit {self.max_file_mb} MB)")
-
-
-class FileAgeCheck(Check):
-    """Warns when a backup folder has no recently modified files."""
-
-    def __init__(self, name, path, max_age_days=7):
-        super().__init__(name, path)
-        self.max_age_days = max_age_days
-
-    def evaluate(self):
-        newest = max((info.st_mtime for _, info in self.iter_files()),
-                     default=None)
-        if newest is None:
-            return WARN, "folder contains no files"
-        age = max(0.0, (time.time() - newest) / 86400)
-        status = WARN if age > self.max_age_days else OK
-        return status, (f"newest file is {age:.1f} days old "
-                        f"(limit {self.max_age_days})")
+    def _failed(self, reason: str) -> CheckResult:
+        return CheckResult(self.url, FAIL, reason)
