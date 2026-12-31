@@ -1,0 +1,67 @@
+"""PySentinel command-line entry point."""
+
+import argparse
+import logging
+import os
+import sys
+
+from config import ConfigError, load_checks
+from history import failure_counts, load_history, save_run
+from reports import write_csv, write_html
+
+COLOURS = {"OK": "\033[92m", "WARN": "\033[93m", "FAIL": "\033[91m"}
+RESET = "\033[0m"
+
+
+def print_summary():
+    runs = load_history()
+    if not runs:
+        print("No history yet. Run the checks first.")
+        return
+    print(f"Failures over the last {len(runs)} run(s):")
+    for name, count in failure_counts(runs).items():
+        print(f"  {name}: {count}")
+
+
+def run_checks():
+    results = [check.run() for check in load_checks()]
+    for result in results:
+        status = result["status"]
+        print(f"{COLOURS[status]}[{status:^4}]{RESET} "
+              f"{result['name']}: {result['detail']}")
+        logging.info("%s %s: %s", status, result["name"], result["detail"])
+    save_run(results)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="PySentinel system monitor")
+    parser.add_argument("--summary", action="store_true",
+                        help="show failure counts from history")
+    parser.add_argument("--html", action="store_true",
+                        help="export history to report.html")
+    parser.add_argument("--csv", action="store_true",
+                        help="export history to report.csv")
+    args = parser.parse_args()
+    logging.basicConfig(filename="pysentinel.log", level=logging.INFO,
+                        format="%(asctime)s %(message)s")
+    if os.name == "nt":
+        os.system("")  # enables ANSI colours on Windows
+    try:
+        if args.summary:
+            print_summary()
+        elif args.html or args.csv:
+            runs = load_history()
+            if args.html:
+                write_html(runs, "report.html")
+                print("Saved report.html")
+            if args.csv:
+                write_csv(runs, "report.csv")
+                print("Saved report.csv")
+        else:
+            run_checks()
+    except ConfigError as error:
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()
