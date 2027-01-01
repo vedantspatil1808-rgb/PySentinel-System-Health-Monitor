@@ -6,3 +6,7 @@ report.*
 
 uptime.csv
 .venv/
+.pytest_cache/
+status.html
+status.html.tmp
+alerts.log
