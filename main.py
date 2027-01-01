@@ -4,11 +4,13 @@ import argparse
 import logging
 import os
 import sys
+import webbrowser
 
 from config import ConfigError, load_checks
 from history import failure_counts, load_history, save_run
 from reports import write_csv, write_html
 from uptime import append_uptime, uptime_report
+from watch import watch
 from website_check import WebsiteCheck
 
 COLOURS = {"OK": "\033[92m", "WARN": "\033[93m", "FAIL": "\033[91m"}
@@ -36,8 +38,8 @@ def print_uptime():
               f"average {average}")
 
 
-def run_checks():
-    checks = load_checks()
+def run_checks(checks=None):
+    checks = load_checks() if checks is None else checks
     results = []
     for check in checks:
         result = check.run()
@@ -50,6 +52,7 @@ def run_checks():
               f"{result['name']}: {result['detail']}")
         logging.info("%s %s: %s", status, result["name"], result["detail"])
     save_run(results)
+    return results
 
 
 def main():
@@ -62,7 +65,15 @@ def main():
                         help="export history to report.csv")
     parser.add_argument("--uptime", action="store_true",
                         help="show uptime and response time per website")
+    parser.add_argument("command", nargs="?", choices=["watch"],
+                        help="watch: run checks repeatedly")
+    parser.add_argument("--every", type=int, default=60,
+                        help="seconds between rounds in watch mode")
+    parser.add_argument("--open", action="store_true",
+                        help="open status.html after the first round")
     args = parser.parse_args()
+    if args.every < 1:
+        parser.error("--every must be 1 or more")
     logging.basicConfig(filename="pysentinel.log", level=logging.INFO,
                         format="%(asctime)s %(message)s")
     if os.name == "nt":
@@ -80,6 +91,10 @@ def main():
             if args.csv:
                 write_csv(runs, "report.csv")
                 print("Saved report.csv")
+        elif args.command == "watch":
+            opener = ((lambda page: webbrowser.open(page.as_uri()))
+                      if args.open else None)
+            watch(run_checks, args.every, opener)
         else:
             run_checks()
     except ConfigError as error:
