@@ -1,4 +1,4 @@
-# PySentinel: Web and System Monitor (Week 3)
+# PySentinel: Web and System Monitor (Week 4)
 
 A small, configurable monitoring tool. Each check is a class that reports OK, WARN or FAIL.
 Requires Python 3.8+ and the `requests` library.
@@ -12,7 +12,7 @@ Requires Python 3.8+ and the `requests` library.
     python main.py --summary    # failure counts from history
     python main.py --html       # export report.html
     python main.py --csv        # export report.csv
-    python -m unittest          # run tests
+    python -m pytest            # run tests
 
 ## Configuration
 Edit `config.json` to change thresholds and folders. Relative paths start from the config file's folder.
@@ -38,13 +38,20 @@ The sample list includes one made-up URL, so expect one FAIL.
 Each run is also written to `pysentinel.log`.
 
 To add a check, write a `Check` subclass in `checks.py` and add an entry to `config.json`.
-## Internship
+## Week 4: monitoring, alerts and status page
+    python main.py watch --every 60 --open   # Ctrl+C to stop
+    python web.py                            # optional: http://127.0.0.1:5000
 
-This project was built during the remote [Python internship](https://www.skill-me-intern.in/internships/python?utm_source=github&utm_medium=readme&utm_campaign=project_readme) at [SkillMe](https://www.skill-me-intern.in/?utm_source=github&utm_medium=readme). Each weekly milestone was reviewed and approved by the SkillMe team.
+- One failure is ignored; two in a row raise an `ALERT`, and success prints `RECOVERED`
+- Alerts go to the terminal and `alerts.log`
+- `status.html` is rewritten every round and reloads itself
+- Config changes are picked up without restarting
+- The failure threshold is `THRESHOLD` in `watch.py`
 
-[![SkillMe Python internship](https://img.shields.io/static/v1?label=SkillMe&message=Python%20internship&color=4f46e5)](https://www.skill-me-intern.in/portfolio.html?student_id=5131)
+![Status page](docs/status.png)
 
-Verified Proof of Work: https://www.skill-me-intern.in/portfolio.html?student_id=5131
+![Terminal](docs/terminal.png)
+
 ## Internship
 
 This project was built during the remote [Python internship](https://www.skill-me-intern.in/internships/python?utm_source=github&utm_medium=readme&utm_campaign=project_readme) at [SkillMe](https://www.skill-me-intern.in/?utm_source=github&utm_medium=readme). Each weekly milestone was reviewed and approved by the SkillMe team.
