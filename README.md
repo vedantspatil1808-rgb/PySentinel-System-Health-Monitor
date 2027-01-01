@@ -48,9 +48,9 @@ To add a check, write a `Check` subclass in `checks.py` and add an entry to `con
 - Config changes are picked up without restarting
 - The failure threshold is `THRESHOLD` in `watch.py`
 
-![Status page](docs/status.png)
+![Status page](status.png)
 
-![Terminal](docs/terminal.png)
+![Terminal](terminal.png)
 
 ## Internship
 
